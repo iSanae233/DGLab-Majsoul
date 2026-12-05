@@ -9,7 +9,7 @@ export function validEvent(value) {
     (value.connection < 1 && !(value.type === 'script-ready' && value.connection === 0))) return false;
   try { if (JSON.stringify(value).length > 8192) return false; } catch { return false; }
   const types = ['script-ready', 'connection-observed', 'connection-closed', 'capture-error', 'protocol-error', 'game-start', 'game-end',
-    'resync', 'round-start', 'discard', 'riichi', 'meld', 'kan', 'win', 'exhaustive-draw', 'abortive-draw', 'north-extraction', 'deal-in'];
+    'resync', 'round-start', 'round-end', 'discard', 'riichi', 'meld', 'kan', 'win', 'exhaustive-draw', 'abortive-draw', 'north-extraction', 'deal-in'];
   if (!types.includes(value.type)) return false;
   if (value.type === 'deal-in') return Number.isSafeInteger(value.loss) && value.loss > 0 && value.loss <= 10000000 &&
     Number.isSafeInteger(value.step) && value.step >= 0 && typeof value.round === 'string' && /^\d+:\d+:\d+$/.test(value.round) &&

@@ -12,8 +12,8 @@ let total = 0, devices = [], pairGeneration = 0, scriptVersion = null;
 let stopShortcut = 'F7', recordingShortcut = false, ruleEditor;
 const ui = {};
 const labels = { 'script-ready': '脚本就绪', discard: '弃牌', riichi: '立直', meld: '吃碰杠', kan: '杠', win: '和牌', 'deal-in': '点炮结算',
-  'round-start': '新一局', 'game-start': '进入对局', resync: '恢复对局', 'north-extraction': '拔北',
-  'exhaustive-draw': '荒牌流局', 'abortive-draw': '途中流局', 'game-end': '对局结束',
+  'round-start': '小局开始', 'round-end': '小局结束', 'game-start': '进入对局', resync: '恢复对局', 'north-extraction': '拔北',
+  'exhaustive-draw': '荒牌流局', 'abortive-draw': '途中流局', 'game-end': '整场对局结束',
   'connection-observed': '发现游戏连接', 'connection-closed': '游戏连接关闭', 'capture-error': '解析异常', 'protocol-error': '协议异常' };
 const badge = (kind, text, active = false) => {
   if (!ui[`${kind}-state`]) return;

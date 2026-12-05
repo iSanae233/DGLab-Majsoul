@@ -34,3 +34,34 @@ test('no queued or retried punishments; failed command triggers stop', async () 
   assert.equal(engine.enabled, false); assert.equal(stops, 1);
   await engine.handle({ ...event, step: 12 }); assert.equal(fires, 1);
 });
+
+test('hand boundaries preserve an in-flight task; match end cancels it and ignores late success', async () => {
+  let complete, stops = 0;
+  const logs = [];
+  const engine = new PenaltyEngine({ ready: () => true,
+    fire: () => new Promise(resolve => { complete = resolve; }),
+    stop: async () => { stops++; },
+  }, message => logs.push(message));
+  engine.arm(config);
+  const pending = engine.handle(event), generation = engine.generation;
+  for (const type of ['win', 'round-end', 'round-start']) await engine.handle({ type });
+  assert.equal(engine.enabled, true); assert.equal(stops, 0);
+  assert.equal(engine.generation, generation);
+  await engine.handle({ type: 'game-end' });
+  assert.equal(stops, 1); assert.equal(engine.enabled, false);
+  complete({ intensity: 16 }); await pending;
+  assert.match(logs.at(-1), /整场对局已结束/);
+  await engine.handle({ type: 'game-end' });
+  assert.equal(stops, 1, 'late final notification must not repeat stop');
+});
+
+test('interruptions still pause output and identify the actual cause', async () => {
+  for (const [type, message] of [['resync', /重新同步/], ['connection-closed', /连接已关闭/],
+    ['capture-error', /采集异常/], ['protocol-error', /协议异常/]]) {
+    let stops = 0;
+    const logs = [];
+    const engine = new PenaltyEngine({ ready: () => true, stop: async () => { stops++; } }, text => logs.push(text));
+    engine.arm(config); await engine.handle({ type });
+    assert.equal(engine.enabled, false); assert.equal(stops, 1); assert.match(logs.at(-1), message);
+  }
+});

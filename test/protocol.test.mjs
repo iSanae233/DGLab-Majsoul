@@ -3,6 +3,8 @@ import assert from 'node:assert/strict';
 import protobuf from 'protobufjs/light.js';
 import schema from '../src/protocol/liqi.json' with { type: 'json' };
 import { ProtocolSession, decodeActionData } from '../src/protocol.mjs';
+import { PenaltyEngine } from '../src/penalty.mjs';
+import { DglabController } from '../src/dglab.mjs';
 
 const root = protobuf.Root.fromJSON(schema);
 const encode = (name, data) => root.lookupType(`lq.${name}`).encode(data).finish();
@@ -103,4 +105,78 @@ test('replayed restored round does not re-enable live triggers', () => {
   s.feed('in', frame(3, '', encode('ResSyncGame', { game_restore: { actions: [{ name: 'ActionNewRound', step: 0, data: encode('ActionNewRound', {}) }] } }), 27));
   assert.deepEqual(s.feed('in', action('ActionNewRound', {})), []);
   assert.equal(s.feed('in', action('ActionDiscardTile', { seat: 1, tile: '0p' }, 1))[0].live, false);
+});
+
+for (const [name, value] of [
+  ['ActionHule', { hules: [{ seat: 0, zimo: true }] }],
+  ['ActionNoTile', { players: [{}, {}, {}, {}] }],
+  ['ActionLiuJu', { type: 1 }],
+]) {
+  test(`${name} ends a hand; only explicit gameend ends the match`, () => {
+    const s = new ProtocolSession(); authenticate(s);
+    s.feed('in', action('ActionNewRound', {}));
+    const hand = s.feed('in', action(name, value, 2));
+    assert.equal(hand.at(-1).type, 'round-end');
+    assert.equal(hand.some(e => e.type === 'game-end'), false);
+    assert.equal(s.liveRound, false);
+    assert.equal(s.sourceSeat, null);
+    assert.equal(s.feed('in', action('ActionNewRound', { ju: 1 }))[0].live, true);
+    const final = s.feed('in', action(name, { ...value, gameend: name === 'ActionNoTile' ? true : { scores: [35000, 25000, 20000, 20000] } }, 2));
+    assert.deepEqual(final.slice(-2).map(e => e.type), ['round-end', 'game-end']);
+    assert.equal(s.liveRound, false);
+  });
+}
+
+test('persistent output survives win/draw hand boundaries and stops at the final result', async t => {
+  const device = { type: 'COYOTE_030', props: { intensityA: 5 },
+    slotState: { hasDevice: true, channelA: { intensityMax: 50 } } };
+  let pulses = 0, clears = 0, resets = 0;
+  const controller = new DglabController(() => {}, () => assert.fail('unexpected disconnect'));
+  controller.sdk = {
+    getClient: () => ({ getDevice: () => device }),
+    addIntensity: async (_, __, ___, delta) => { device.props.intensityA += delta; },
+    sendPulse: async () => { pulses++; },
+    clearOperate: async () => { clears++; },
+    resetIntensity: async () => { resets++; device.props.intensityA = 0; },
+  };
+  controller.selection = { clientId: 'mock-app', slotId: 'mock-slot', channel: 0 };
+  const logs = [], engine = new PenaltyEngine(controller, text => logs.push(text));
+  t.after(() => engine.stop());
+  engine.arm({ strategy: 'custom', simulation: false, targetChannel: 'A', maxIntensity: 30, eventRules: {
+    'discard-dora': { enabled: true, syncChannels: true, channels: {
+      A: { mode: 'permanent', action: 'change', delta: 3, waveforms: ['BUBBLE'] },
+    } },
+  } });
+  const s = new ProtocolSession(); authenticate(s);
+  const feed = async bytes => {
+    for (const e of s.feed('in', bytes)) await engine.handle({ connection: 1, ...e });
+  };
+  await feed(action('ActionNewRound', {}));
+  await feed(action('ActionDiscardTile', { seat: 1, tile: '0p' }, 1));
+  assert.equal(device.props.intensityA, 8);
+  assert.equal(pulses, 1);
+  const generation = controller.generation;
+  for (const [ju, name, value] of [
+    [0, 'ActionHule', { hules: [{ seat: 0, zimo: true }] }],
+    [1, 'ActionNoTile', { players: [{}, {}, {}, {}] }],
+    [2, 'ActionLiuJu', { type: 1 }],
+  ]) {
+    await feed(action(name, value, 2));
+    await feed(action('ActionNewRound', { ju: ju + 1 }));
+    assert.equal(engine.enabled, true);
+    assert.equal(controller.generation, generation, 'hand transitions must not cancel output');
+    assert.equal(controller.pulseLoops.size, 1);
+    assert.equal(device.props.intensityA, 8);
+    assert.equal(clears, 0); assert.equal(resets, 0);
+  }
+  await new Promise(resolve => setTimeout(resolve, 1100));
+  assert.ok(pulses >= 2, 'persistent waveform continues into the next hand');
+  await feed(action('ActionDiscardTile', { seat: 1, tile: '0p' }, 1));
+  assert.equal(device.props.intensityA, 11, 'next hand can trigger a rule without re-arming');
+  await feed(frame(1, '.lq.NotifyGameEndResult', encode('NotifyGameEndResult', { result: { players: [{ seat: 1, part_point_1: 30000 }] } })));
+  assert.equal(engine.enabled, false);
+  assert.equal(controller.pulseLoops.size, 0);
+  assert.equal(controller.active, null);
+  assert.equal(resets, 1); assert.equal(device.props.intensityA, 0);
+  assert.match(logs.at(-1), /整场对局已结束/);
 });

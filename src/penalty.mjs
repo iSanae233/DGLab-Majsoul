@@ -35,10 +35,19 @@ export class PenaltyEngine {
     await this.transport.stop();
   }
   async handle(event) {
+    // Hand boundaries do not cancel persistent output or in-flight temporary
+    // tasks. The next hand can trigger rules without arming again.
+    if (event.type === 'round-end' || event.type === 'round-start') return;
     if (['capture-error', 'protocol-error', 'connection-closed', 'resync', 'game-end'].includes(event.type)) {
       if (this.enabled) {
         this.enabled = false;
-        this.log('联动已暂停，请在下一局开始后重新启用');
+        this.log({
+          'game-end': '整场对局已结束，联动已暂停；下一场请重新启用',
+          resync: '牌局已重新同步，联动已暂停；下一小局开始后请重新启用',
+          'connection-closed': '游戏连接已关闭，联动已暂停',
+          'capture-error': '事件采集异常，联动已暂停',
+          'protocol-error': '游戏协议异常，联动已暂停',
+        }[event.type]);
         await this.stop();
       }
       return;

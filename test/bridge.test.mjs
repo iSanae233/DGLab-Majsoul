@@ -24,6 +24,8 @@ test('cross-origin handshake forwards events and returns operation status', () =
   gm.publish({ type: 'discard', connection: 1, seat: 1 });
   assert.equal(events[0].type, 'discard');
   assert.equal(events[0].connection, `${gm.instance}:1`);
+  gm.publish({ type: 'round-end', connection: 1, round: '0:0:0', reason: 'win' });
+  assert.equal(events.at(-1).type, 'round-end');
   dm.status('模拟：失分8000，强度10');
   assert.deepEqual(statuses, ['模拟：失分8000，强度10']);
 });

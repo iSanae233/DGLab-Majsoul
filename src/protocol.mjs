@@ -131,16 +131,24 @@ export class ProtocolSession {
             losers.length === 1 && losers[0] === this.me) {
           events.push({ ...base, type: 'deal-in', round: this.round, loss: -action.delta_scores[this.me] });
         }
-        this.liveRound = false;
-        this.sourceSeat = null;
-        return events;
+        return this.finishRound(base, events, 'win', action.gameend !== null);
       }
-      case 'ActionNoTile': return [{ ...base, type: 'exhaustive-draw', readyKnown: action.players.length === this.playerCount,
-        readySeats: action.players.flatMap((p, i) => p.tingpai ? [i] : []) }];
-      case 'ActionLiuJu': return [{ ...base, type: 'abortive-draw', reason: action.type }];
+      case 'ActionNoTile': return this.finishRound(base, [{ ...base, type: 'exhaustive-draw', readyKnown: action.players.length === this.playerCount,
+        readySeats: action.players.flatMap((p, i) => p.tingpai ? [i] : []) }], 'exhaustive-draw', action.gameend === true);
+      case 'ActionLiuJu': return this.finishRound(base, [{ ...base, type: 'abortive-draw', reason: action.type }], 'abortive-draw', action.gameend !== null);
       case 'ActionBaBei': return [{ ...base, type: 'north-extraction', seat: action.seat }];
       default: return [];
     }
+  }
+
+  finishRound(base, events, reason, matchEnded) {
+    this.liveRound = false;
+    this.sourceSeat = null;
+    // Settlement ends one hand. Only an explicit server match-end flag (or
+    // NotifyGameEndResult above) ends the whole match and stops output.
+    events.push({ ...base, type: 'round-end', reason });
+    if (matchEnded) events.push({ ...base, type: 'game-end' });
+    return events;
   }
 
   remember(key) {
